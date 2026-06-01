@@ -1,6 +1,6 @@
 # Maintainer: graysky <therealgraysky AT protonmail DOT com>
 pkgname=rpi-eeprom
-pkgver=20260116
+pkgver=20260601
 pkgrel=1
 arch=(any)
 url='https://github.com/ikarustechnologies/rpi-eeprom'
