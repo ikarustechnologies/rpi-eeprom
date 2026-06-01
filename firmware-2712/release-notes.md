@@ -1,5 +1,122 @@
 # Raspberry Pi5 bootloader EEPROM release notes
 
+## 2026-05-27: Promote pieeprom-2026-05-26 to the default release (default)
+
+## 2026-05-26: Make Pi 5 use the correct entropy source for kaslr-seed and rng-seed (latest)
+
+* Make Pi 5 use the correct entropy source
+  The kernel looks to Device Tree for the rng-seed and kaslr-seed values
+  as sources of entropy. On Pi 5 the bootsys code enables the HWRNG, but
+  for historical reasons these two DT properties were not using the
+  resulting random data. Fix that.
+
+## 2026-05-22: Allow string values to enable fragments (latest)
+
+* Allow string values to enable fragments
+  It can be convenient to write a string value to a property and enable
+  the fragment containing the property with a single parameter. This
+  commit makes it possible, even when the string doesn't have an obvious
+  boolean value. If conditional (=,!) operators are used, a non-empty
+  string is true and an empty string is false.
+  See: https://github.com/raspberrypi/utils/pull/183
+
+## 2026-05-20: recovery: 2712: reboot order and reboot arg option (latest)
+
+* recovery: 2712: reboot order and reboot arg option
+  Add support for set_reboot_order and set_reboot_arg1 in
+  recovery config.txt, so that recovery.bin can set them when
+  it has been loaded over rpiboot.
+
+## 2026-05-17: rpi-fw-crypto can get and set key usage in otp (latest)
+
+* rpi-fw-crypto can get and set key usage in otp
+  A key usage descriptor can be stored and read from otp to identify
+  what the key in otp is used for. The rpi-fw-crypto CLI provides
+  the interface to do so.
+
+## 2026-05-13: 2712: Add support for A/B bootloader updates (latest)
+
+* Add support for A/B bootloader updates.
+* arm_loader_dvfs: Clock driver refactor support kernel FW clock driver improvements
+
+
+## 2026-05-11: 2712: Promote 2026-05-11 to the default release (default)
+
+## 2026-05-11: 2712: Set bootloader mfg verison id to 1 (latest)
+
+* 2712: Set bootloader mfg verison id to 1
+  Advance the minimum version id to 1 to indicate support for new SDRAM
+  variants.
+* Add MFG_VER string for rpi-eeprom-update minver check
+  On new boards, the minimum recommended version will be written
+  to OTP. This will allow rpi-eeprom-update to check the minimum
+  recommended version required by the hardware against the version
+  field embedded in EEPROM image binary.
+  strings pieeeprom.bin | grep 'MFG_VER:'
+* pi5: Record hardware board information in OTP
+  On Pi5 report minimal bootloader version via device-tree under
+  /proc/device-tree/chosen/rpi-min-boot-ver.
+
+## 2026-04-30: 2712: arm_boot: Enable turbo clocks before loading the kernel (latest)
+
+* arm_display: Correct logging message hdmi_pixel_freq_limit
+  Noticed in a raspinfo log file.
+* Increase default v3d frqeuency on 2712d0
+* pi5: arm_boot: Enable turbo clocks before loading the kernel
+  Originally, for the entire boot ran at the idle-operating
+  point. Subsequently, the default for intial_turbo was changed so
+  that the kernel is started with turbo-clocks unless disabled
+  via config.txt.
+  This change enables the turbo-clocks as soon as it is safe as soon
+  as the turbo voltage has been calibrated to speedup kernel loading
+  and device-tree processing.
+  This reduces boot time by approximately 1 second on a Pi5 booting
+  from NVMe.
+
+## 2026-04-27: Broadcom SDRAM firmware update to 4.72 (latest)
+
+Broadcom SDRAM firmware update to 4.72
+
+Update the Broadcom SDRAM firmware to 4.72 to support additional memory variants.
+
+## 2026-04-14: Update recovery.bin to support more SDRAM variants (latest)
+
+* Update the slow (non tuned) DDR init used by recovery.bin to support
+  more SDRAM variants.
+* Add an error code for the bootloader memory test.
+  The bootloader contains simple memory test to validate
+  that the DDR init firmware has completed successfully.
+  If the DDR init firmware reports an error code then continue to
+  display 8 short flashes. However, if the DDR init firmware is
+  successful but the memory test fails then display 5 short flashes.
+  This is very unlikely to fail in practise but is useful debug
+  mechanism when stress testing boards e.g. different temperatures.
+* Automatically reboot after a displaying a fatal error
+  Change the fatal error handler to perform a hard reset after
+  displaying the fatal error three times in a row instead of waiting
+  forever. This change can mitigate intermittent hardware issues due
+  e.g. power supplies, HATs or board temperature.
+  Displaying the error pattern three times first rate
+  limits reboots. If a faster reboot is required then the
+  BOOT_WATCHDOG setting should be used instead.
+  To disable this feature set REBOOT_ON_FATAL_ERROR=0 in
+  the bootloader config.
+
+## 2026-02-23: Fix partition walk for boot_ramdisk / secure-boot (latest)
+
+* Fix partition walk for boot_ramdisk / secure-boot
+  If secure-boot / boot_ramdisk was enabled and boot.img was not found
+  then the bootloader would immediately exit the boot mode instead
+  allowing the partition walk to run. Change the logic to allow
+  retries if partition walk was enabled.
+
+## 2026-02-06: config: Add support for customer OTP rows in conditional expressions (latest)
+
+* config: Add support for customer OTP rows in conditional expressions
+  Support conditional filter for eight customer OTP rows to be used by config.txt from Pi 1 onwards.
+* pi5: Copy early bootloader UART logs into vcos logging
+  Early bootloader loggings in bootmain are now available via 'sudo vclog -m'
+
 ## 2026-01-21: rpi-fw-crypto: Fix bad hmac arguments lock-up (latest)
 
 * rpi-fw-crypto: Fix bad hmac arguments lock-up
