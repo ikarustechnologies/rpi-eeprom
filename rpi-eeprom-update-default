@@ -15,3 +15,9 @@ EEPROM_CONFIG_HOOK=
 
 # AB_EEPROM can be set here to override auto-detection of AB EEPROM support
 #AB_EEPROM=
+
+# Set to 0 to only warn if the image MFG_VER is older than the board requires
+#STRICT_MIN_VER_CHECK=0
+
+# Set to 1 to install an older bootloader without confirmation
+#RPI_EEPROM_ALLOW_DOWNGRADE=1

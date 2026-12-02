@@ -1,5 +1,157 @@
 # Raspberry Pi4 bootloader EEPROM release notes
 
+## 2026-11-23: Promote pieeprom-2026-11-17 to the default release (default)
+
+## 2026-11-17: nvme: Wait for CSTS.RDY to clear before enable (latest)
+
+* nvme: Wait for CSTS.RDY to clear before enable
+  The NVMe spec requires the controller to be disabled (CSTS.RDY == 0)
+  before the admin queue registers are written and CC.EN is set.
+  If the controller reports a fatal status during enable it will never
+  set CSTS.RDY, so report an error instead of waiting for the full
+  CAP.TO timeout.
+* Ignore gpio commands in autoboot.txt
+  autoboot.txt is read from the boot media before boot.img is verified
+  and is deliberately not signed, yet a gpio= line in it could set RP1
+  pin function, level and pulls on a secure-boot device.
+* Verify the GPT header CRC
+  A corrupt primary GPT header which still passed the field checks was
+  used instead of the backup header at the end of the device. Add a
+  generic platform_crc32 function to util for the check.
+* Continue the partition walk if a ramdisk fails to boot
+  If a boot.img loaded from an SD / NVMe partition fails after it has been
+  mounted (e.g. a partially written A/B slot) the bootloader moved on to
+  the next boot-mode and then retried the same slot, so it never fell back
+  to the other slot. Re-open the block device and continue the partition
+  walk from the partition which provided the ramdisk, keeping the retry
+  limit of that device.
+* Don't retry the failed partition at the start of a partition walk
+  The walk started at the partition selected by the reboot argument or
+  autoboot.txt even though that partition had just failed to boot, so it
+  was tried twice before moving on.
+* display: Draw cloned displays once per update
+  With display cloning (BCM2711) both displays show the same buffer but
+  display_update drew the whole screen into it once for each started
+  display. Wait for every display, then draw the buffer once.
+* Detect small FAT32 volumes from the BPB layout
+  FAT32 volumes with fewer than 65525 clusters, for example a 32MB
+  partition formatted with mkfs.fat -F 32, were treated as FAT16 when the
+  partition type did not identify the file-system (GPT or FAT16 MBR
+  types). The root directory was then looked up as a FAT16 root area so
+  files such as autoboot.txt were not found.
+  Fixes: https://github.com/raspberrypi/rpi-eeprom/issues/818
+* display: Fill rectangles with vclib_memset4
+  draw_filled_rect used a DMA memset for each row, which runs at about
+  40MB/s because it uses 32-bit transfers without bursts. Filling the
+  1920x1080 network install screen background took 215ms on Pi 5, so
+  each redraw blocked the boot for about 0.23s per display.
+* Use vector loads to copy USB MSD data from the uncached cache buffer
+  Pi 4 used scalar loads from the uncached alias and Pi 5 used DMA. Both are slower than vclib_memcpy.
+* Use vector loads to copy NVMe data from the uncached bounce buffer
+  Scalar loads from the uncached alias limited NVMe file loads to ~25 MB/s, adding ~2s to Pi 5 NVMe boot.
+
+
+## 2026-11-02: Promote pieeprom-2026-10-30 to the default release (default)
+
+## 2026-10-30: Support for http server busy (latest)
+
+* Support for http server busy
+  Handle http responses 429 / 503 with "retry-after" header.
+  Limit of 30s retry and 3 retry attempts.
+* Display http response in error message
+* recovery: Add HARDWARE_INFO to the rpiboot metadata
+* Refresh the boot watchdog while hashing boot.img
+  The boot watchdog is only refreshed from the poll state machine so the
+  SHA-256 of a large boot.img runs without a heartbeat. PM_WDOG counts at
+  most 16.8s so a signed image above about 154 MiB (~9.6 MB/s on 2711)
+  resets the board after "Verifying" regardless of BOOT_WATCHDOG_TIMEOUT.
+  Fixes: https://github.com/raspberrypi/rpi-eeprom/issues/914
+* rpiboot: Only allow USB device boot when the ROM booted from USB
+* Load the customer public key via platform_load_eeprom_file
+  In rpiboot mode the key used to verify boot.img is read from the host
+  (pubkey.bin) instead of SPI flash so secure-boot rpiboot works with a blank
+  or legacy layout EEPROM.
+* Update embedded MBED TLS.
+* Fix boot.img ramdisk check in earlier release. The check was too strict
+  and would only pass verification on BCM2712.
+
+## 2026-10-23: 2711: Bump the MFG version to 2 (latest)
+
+* TFTP: Explicitly mark truncated downloads as corrupt
+* recovery: Preliminary support for setting bootrom ARB version in OTP to the value embedded in recovery.bin
+  program_arb=1 (boolean)
+* FAT: Fix potential infinite loop with FAT12
+* 2711: Bump the MFG version to 2
+* recovery: Preliminary support for setting the ARB OTP version on 2711.
+            This is implemented in software in bootsys rather than the bootrom.
+
+## 2026-10-22: Disable HTTP redirects (latest)
+
+* Improve HTTP status handling
+  The code currently only handles specific responses and doesn't treat
+  an unexpected response as an error. An unexpected response will be
+  treated as the file contents and fail the signature check.
+* Disable HTTP redirects
+  For safety disable HTTP redirects.
+  If you change HTTP_HOST you can re-enable redirects with
+  HTTP_ALLOW_REDIRECTS=1 in the eeprom config.
+* sd_host: Fix the capacity calculation for pre-SDHC cards
+  s->capacity was copied before the READ_BL_LEN adjustment. Only relevant
+  for 1024, 2048 byte block cards.
+* sd_host: Fix potential infinite loop with CMD1 poll
+  A card that keeps answering busy stalled boot indefinitely instead of
+  failing over to the next boot mode.
+* Fix platform_error_msg timestamps
+  platform_error_msg bypasses the usual logging infrastructure, and has
+  its own copy of the old ms -> cs bug. Fix that bug.
+
+## 2026-10-15: 2711: recovery.bin: SDRAM init robustness improvements (latest)
+
+Add some robustness improvements (so far theoretical) to the low-speed memory
+init code used in recovery.bin.
+
+## 2026-09-27: Promote 2026-09-23 to the default release (default)
+
+## 2026-09-23: Check MFG version when updating (latest)
+
+* Check target-soc in pieeprom.sig during updates
+  Recent versions of rpi-eeprom-digest add a "target-soc" tag to the
+  pieeprom.sig file containing either 2711 or 2712.
+  If this tag is present, then the bootloader will check that the
+  target-soc matches before updating SPI flash. This avoids using
+  the image size as the sole check for compatibility during bootloader
+  self-updates.
+* recovery: Check MFG version when updating
+  If the MFG version of the image to update is less than MFG version in OTP
+  then recovery.bin and self update will both fail to write the eeprom update.
+  bootloader_allow_mfg_downgrade=1 in config.txt will bypass the checks
+* Version stamp file in eeprom
+  EEPROM contains a version file for build date, git hash, mfgver etc.
+  Partitioned images contain the main version file in the partition,
+  and a bootsys-ab version file in the read only section.
+  rpi-bootloader-version is the recommended way to get version details.
+
+## 2026-09-12: Cache the EEPROM config for start.elf (latest)
+
+* 2711: Cache the EEPROM config for start.elf
+  Update bootsys to cache a copy of the EEPROM config text in normal as
+  well as secure-boot mode.
+* Fix TFTP signed booting
+  When TFTP booting with signed boot, resolving the prefix should
+  be done using the existance of boot.img rather than config.txt.
+  See: #857
+* Print SFDP EEPROM capacity
+  Print the capacity of the SPI flash chip from the SFDP table when available.
+  The firmware does not rely on any SFDP data, but it can be helpful to see it
+  when attempting to identify the SPI flash chip.
+
+## 2026-08-04: arm_mbox: Avoid slow calls every mbox message (latest)
+
+* Use UTC for BUILD_DATE and BUILD_TIME
+  Expand BUILD_TIMESTAMP using (date -u) for the human readable
+  date / timestamp strings.
+  See: https://github.com/raspberrypi/rpi-eeprom/pull/850
+
 ## 2026-05-26: Promote 2026-05-17 to the default release (default)
 
 ## 2026-05-17: Update Broadcom DDR firware to 2.35 (latest)

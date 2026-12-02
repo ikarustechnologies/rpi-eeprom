@@ -1,5 +1,417 @@
 # Raspberry Pi5 bootloader EEPROM release notes
 
+## 2026-11-29: Promote pieeprom-2026-11-29 to the default release (default)
+
+## 2026-11-29: Boot slot A if the A/B EEPROM journal is corrupt (latest)
+
+* 2712: Always use config.txt for tryboot in a signed boot.img
+* 2712: Stop the bootloader displays when firmware KMS starts
+  The bootloader starts every HDMI output, using 640x480 if nothing is
+  connected. Under firmware KMS that HVS channel keeps running and its
+  end-of-frame interrupt is passed to the OS, so the OS gets two vsync
+* 2711: rng: Fix a stall waiting for an RNG word
+* 2712:  Boot slot A if the A/B EEPROM journal is corrupt
+  A corrupt or ambiguous A/B journal in the SPI EEPROM could stop the
+  bootloader from starting. It now boots slot A and the journal is
+  recreated by the next update.
+* PIO hardening in RP1 firmware
+  Add some more range checking and a genuine bug fix in the RP1 PIO mbox
+  support.
+
+## 2026-11-23: Promote pieeprom-2026-11-16 to the default release (default)
+
+## 2026-11-16: gencmd: Disable get_config 'set' if secure-boot is enabled (latest)
+
+* gencmd: Restrict set_logging message to plain text
+  The message was passed to logging_message as the format string, so the ARM
+  could inject arbitrary text and format specifiers into the firmware log.
+  Log it as a plain string of at most 62 printable characters and refuse it
+  in secure-boot mode so that the ARM cannot write to the firmware log.
+* gencmd: Disable get_config set if secure-boot is enabled
+  Overriding config.txt values at runtime bypasses the signed config.txt,
+  including thermal and voltage limits, so reject it in secure-boot mode.
+  N.B. In secure-boot mode access to vcgencmd via /dev/vcio should be
+  disabled or limited to to restricted user ids.
+* nvme: Wait for CSTS.RDY to clear before enable
+  The NVMe spec requires the controller to be disabled (CSTS.RDY == 0)
+  before the admin queue registers are written and CC.EN is set.
+  If the controller reports a fatal status during enable it will never
+  set CSTS.RDY, so report an error instead of waiting for the full
+  CAP.TO timeout.
+* config: Default lock_device_private_key to 1 if secure boot is enabled
+  lock_device_private_key is now a tristate which defaults to -1. If it
+  is not set in config.txt then the device private key is read locked
+  before the OS starts when secure boot is enabled in OTP, and left
+  readable otherwise. Set lock_device_private_key=0 to keep the key
+  readable with secure boot.
+* arm_loader: Fix an occasional hang when stopping the boot watchdog
+  With BOOT_WATCHDOG_TIMEOUT set, the firmware could hang just before
+  starting the OS, so the boot watchdog reset the board and booting took
+  about 25 seconds longer.
+* resetctrl: Clear the reset flags after a reboot with BOOT_WATCHDOG_TIMEOUT
+  With BOOT_WATCHDOG_TIMEOUT set, the reset flags reported by
+  /proc/device-tree/chosen/bootloader/rsts were never cleared, so the
+  power-on reset flag stayed set until the next power-on. They are now
+  cleared after a watchdog reset, as they are without the boot watchdog.
+  See: https://github.com/raspberrypi/rpi-eeprom/issues/926
+* ldconfig: Don't apply [gpioN=x] sections when the pin can't be read
+  If the pin could not be read, for example an invalid pin number, the
+  [gpioN=x] filter was skipped and the previous GPIO selection, normally
+  the match-all state from [all], was kept. Settings under both
+  [gpio99=0] and [gpio99=1] were then applied. Treat an unreadable pin
+  as not matching, as the bootloader config parser does.
+* resetctrl: Fix the rsts device tree property with BOOT_WATCHDOG_TIMEOUT
+  With BOOT_WATCHDOG_TIMEOUT set, /proc/device-tree/chosen/bootloader/rsts
+  and vcgencmd get_rsts always read 0. They now report PM_RSTS at boot.
+  See: https://github.com/raspberrypi/rpi-eeprom/issues/926
+* Ignore gpio commands in autoboot.txt
+  autoboot.txt is read from the boot media before boot.img is verified
+  and is deliberately not signed, yet a gpio= line in it could set RP1
+  pin function, level and pulls on a secure-boot device.
+* arm_loader: Use vclib_memcpy in memmove_fast
+  vclib_memmove copies backwards 16 bytes at a time when dst > src, making
+  the initramfs and GZIP kernel moves ~15x slower.
+* Fix vcgencmd on Pi 5
+  vcgencmd stopped working with the recent bootloader mailbox hardening
+  and reported ioctl_set_msg failed.
+* 2712: Don't initialise RP1 in bootsys-ab
+  bootsys resets RP1 and switches off the power LED itself, so doing it in
+  bootsys-ab is redundant. Removing it drops the RP1 I2C boot code from
+  bootsys-ab and its dependency on the s2ram resume state, keeping it
+  minimal so that it rarely needs to be updated.
+* Verify the GPT header CRC
+  A corrupt primary GPT header which still passed the field checks was
+  used instead of the backup header at the end of the device. Add a
+  generic platform_crc32 function to util for the check.
+* Continue the partition walk if a ramdisk fails to boot
+  If a boot.img loaded from an SD / NVMe partition fails after it has been
+  mounted (e.g. a partially written A/B slot) the bootloader moved on to
+  the next boot-mode and then retried the same slot, so it never fell back
+  to the other slot. Re-open the block device and continue the partition
+  walk from the partition which provided the ramdisk, keeping the retry
+  limit of that device.
+* Don't retry the failed partition at the start of a partition walk
+  The walk started at the partition selected by the reboot argument or
+  autoboot.txt even though that partition had just failed to boot, so it
+  was tried twice before moving on.
+* display: Reduce the overhead of the HDMI diagnostics display
+  Avoid drawing both displays twice and use vclib to optmise the memset
+  calls. This can have a significant impact on download time for net-install.
+* Detect small FAT32 volumes from the BPB layout
+  FAT32 volumes with fewer than 65525 clusters, for example a 32MB
+  partition formatted with mkfs.fat -F 32, were treated as FAT16 when the
+  partition type did not identify the file-system (GPT or FAT16 MBR
+  types). The root directory was then looked up as a FAT16 root area so
+  files such as autoboot.txt were not found.
+  Fixes: https://github.com/raspberrypi/rpi-eeprom/issues/818
+* Use vector loads to copy USB MSD data from the uncached cache buffer
+  Pi 4 used scalar loads from the uncached alias and Pi 5 used DMA. Both are slower than vclib_memcpy.
+* Use vector loads to copy NVMe data from the uncached bounce buffer
+  Scalar loads from the uncached alias limited NVMe file loads to ~25 MB/s, adding ~2s to Pi 5 NVMe boot.
+
+## 2026-11-02: Promote pieeprom-2026-10-30 to the default release (default)
+
+## 2026-10-30: 2712: Fix empty EEPROM public key in the ARM device tree (latest)
+
+* 2712: Fix empty EEPROM public key in the ARM device tree
+  The ARM device tree requests the public key after the OTP read lock is
+  set so re-reading and re-validating it against OTP failed and the key
+  was left empty. Return the copy verified earlier in the boot instead.
+* Update embedded MBED TLS release.
+
+## 2026-10-29: Add GET_PMIC_ADC mailbox tag (latest)
+
+* HTTP_BOOT Support for http server busy
+* Display http response in error message
+* Improve program_arb error reporting
+  On Pi 4, if the program_arb=1 OTP watermark revokes the bootloader, stop with LED error code 2 long 5 short instead of 3 long 1 short (SPI EEPROM error). The watermark is now only enforced if secure-boot is enabled. On Pi 5, recovery.bin now logs that program_arb is not implemented instead of silently ignoring it.
+* arm_mbox: Add GET_PMIC_ADC mailbox tag
+  Reads a range of PMIC ADC channels, like vcgencmd pmic_read_adc, without needing gencmd.
+* ldconfig: Reset the [HDMI:n] selection with the other section filters
+* recovery: Add HARDWARE_INFO to the rpiboot metadata
+* arm_dt: Allow remapping an overlay to "none"
+  Current HAT EEPROM support allows an overlay name of "none" to indicate
+  that no overlay is required, with or without parameters. Adding the
+  ability to interpret a remap to "none" in the same way makes it possible
+  to launch a product with an overlay name but no supporting overlay,
+  which leaves options open for the future without wasting time or
+  cluttering up log output until then.
+* Refresh the boot watchdog while hashing boot.img
+  The boot watchdog is only refreshed from the poll state machine so the
+  SHA-256 of a large boot.img runs without a heartbeat. PM_WDOG counts at
+  most 16.8s so a signed image above about 154 MiB (~9.6 MB/s on 2711)
+  resets the board after "Verifying" regardless of BOOT_WATCHDOG_TIMEOUT.
+  Fixes: https://github.com/raspberrypi/rpi-eeprom/issues/914
+* rpiboot: Only allow USB device boot when the ROM booted from USB device boot.
+* Load customer public key over rpiboot
+  For rpiboot, load the customer key over rpiboot instead of looking
+  for it within the SPI flash. This enables rpiboot to load the 
+  mass-storage-gadget on devices with blank / corrupted SPI flash or for 
+  older images which did not support A/B boot.
+
+## 2026-10-23: 2712: Bump the MFG version to 3 (latest)
+
+* 2712: Bump the MFG version to 3
+* TFTP: Explicitly mark truncated downloads as corrupt
+* recovery: Preliminary support for setting bootrom ARB version in OTP to the value embedded in recovery.bin
+  program_arb=1 (boolean)
+* FAT: Fix potential infinite loop with FAT12
+
+2026-10-22: HTTP: Improve HTTP status handling (latest)
+
+* The code currently only handles specific responses and doesn't treat
+  an unexpected response as an error. An unexpected response will be
+  treated as the file contents and fail the signature check.
+* PCIe - Replace 'all-memory' inbound window with a small PCIe window per
+  root complex.
+
+
+## 2026-10-21: platform_config: Disable HTTP redirects (latest)
+
+* Disable HTTP redirects
+  For safety disable HTTP redirects.
+  If you change HTTP_HOST you can re-enable redirects with
+  HTTP_ALLOW_REDIRECTS=1 in the eeprom config.
+* board_info: Upstream DT uses bcm2712-d on D0
+  Downstream DT loads a bcm2712d0 overlay on D0 devices to make the
+  necessary changes. Upstream DT uses separate files, currently just
+  bcm2712-d-rpi-5-b. Extrapolate this to other devices by creating a new
+  processor name in board_info - bcm2712-d - for use when
+  upstream_kernel=1.
+* recovery: Add option to disable ROM SD/eMMC boot on 2712
+  Setting the disable_sd_emmc_boot=1 recovery.bin config key permanently sets
+  bit in boot-mode OTP rows during rpiboot provisioning. This cannot be undone.
+* Reduce logging, skip absent MIPI ports
+  Save time and reduce clutter while booting by reducing the severity of
+  some I2C logging, and by not probing for cameras and displays on Pi 500
+  which doesn't have ports for them.
+* pi5: Fix usb_max_current_enable config setting
+  The addition of the bootloader_allow_mfg_downgrade key in the 2026/09/23
+  release conflicted with usb_max_current_enable key.
+  Fixes: https://github.com/raspberrypi/rpi-eeprom/issues/899
+* Fix platform_error_msg timestamps
+  platform_error_msg bypasses the usual logging infrastructure, and has
+  its own copy of the old ms -> cs bug. Fix that bug.
+* Add I2C stuck bus recovery
+  AQM0802A-FL-YBH display modules are prone to failure when the command to
+  turn on the display is sent (possibly too little capacitance). When it
+  fails it holds SDA low. The RP1 I2C control has a bus clear feature that
+  ignores the apparently busy bus and churns out a few SCL cycles to
+  unstick everything. Add code to detect that condition and activate the
+  recovery mode.
+* arm_loader: Reduce HAT probe I2C retries
+  The various low-level I2C drivers include a number of retries; there
+  is no need to repeat that process multiple times for each address,
+  most (if not all) of which are likely to be absent.
+* arm_loader: Splash screen before camera/display
+  Move the point of the splash screen handling so it precedes any camera
+  and MIPI display auto-probing.
+
+## 2026-10-15: Support peripheral access mailbox for axi perf monitoring (latest)
+
+* Support peripheral access mailbox for axi perf monitoring
+  We support GET_PERIPH_REG and SET_PERIPH_REG on Pi0-4 to allow access to some,
+  whitelisted, peripheral registers that the arm cannot acccess.
+  See: https://github.com/raspberrypi/linux/pull/7671
+* splash_screen: Added rp1 support
+  Previously ignored rp1 support due to no spi driver
+  Now I've written a driver, I have tied the rp1 i2c and spi
+  drivers into the splash screen. Requires a minor backwards
+  compatible change to the splash binaries
+* 2712: mailbox for direct spi eeprom operations
+  The rpi-spi-eeprom tool can use the mailbox to read, write and
+  erase spi eeprom directly. Requires nospi10 in config.txt.
+
+## 2026-09-25: Promote pieeprom-2026-09-25 to the default release (default)
+
+## 2026-09-25: 2712: Fix memory corruption with vclog messages (latest)
+
+* Fix memory corruption with vclog messages
+
+## 2026-09-24: 2712: Initialise SDRAM with safe/high-temeprature refresh settings (latest)
+
+* 2712: Initialise SDRAM with safe/high-temeprature refresh settings
+  Update the SDRAM controller initialisation to start with the worst case
+  refresh rate (for high temperatures). Later on, the SDRAM temeprature
+  monitor will adjust the rate based on the temperature reported via the
+  mode register.
+* Set the MXL PHY LEDs in netboot mode
+
+## 2026-09-23: Check MFG version when updating (latest)
+
+* Remove trailing nulls in rpi-eeprom-config
+  Fix a regression in the previous bootloader where trailing nulls
+  characters could appear in rpi-eeprom-config.
+* Check target-soc in pieeprom.sig during updates
+  Recent versions of rpi-eeprom-digest add a "target-soc" tag to the
+  pieeprom.sig file containing either 2711 or 2712.
+  If this tag is present, then the bootloader will check that the
+  target-soc matches before updating SPI flash. This avoids using
+  the image size as the sole check for compatibility during bootloader
+  self-updates.
+* recovery: Check MFG version when updating
+  If the MFG version of the image to update is less than MFG version in OTP
+  then recovery.bin and self update will both fail to write the eeprom update.
+  bootloader_allow_mfg_downgrade=1 in config.txt will bypass the checks
+* 2712: Increment the manufacture version to v2
+  Update the manufacture version to v2 to indicate support for
+  alternate ethernet PHYs on Pi5.
+* usb-pd: Set USB Comms Capable and No USB Suspend for USB device mode
+  Set the USB comms capable and no USB suspend attributes for rpiboot
+  and Linux dwc gadgets.
+  See: https://github.com/raspberrypi/linux/issues/6569
+* update rp1c0fw.bin
+  Pull in RP1 firmware at 558c96910ac1231e107734ebe9babd7d29360218
+* Version stamp file in eeprom
+  EEPROM contains a version file for build date, git hash, mfgver etc.
+  Partitioned images contain the main version file in the partition,
+  and a bootsys-ab version file in the read only section.
+  rpi-bootloader-version is the recommended way to get version details.
+
+## 2026-09-15: Promote pieeprom-2026-09-12 to the default release (default)
+
+## 2026-09-12: css: Move imx500 down the detection table (latest)
+
+* css: Move imx500 down the detection table
+  With the increased 300ms delay, this needs to go lower to reduce the
+  average detection time.
+* css: Fix delay missing when we go through the IMX500 detection path
+  Also increase the IMX500 delay to 300ms to match the kernel's overlay
+  value.
+* arm_loader: Allow other PHY addresses for Pi 5
+  Alternative Ethernet PHYs may have a different PHY address and may
+  require an explicit post-reset delay.
+
+## 2026-09-10: arm_loader: Reapply call to get_turbo_clocks when querying min clock (latest)
+
+* arm_loader: Reapply call to get_turbo_clocks when querying min clock
+  This is needed for pixel clock when running with force_turbo=1
+  When we report min=max to kernel, it will never set them,
+  so we don't know about its clock requirements
+  See: https://github.com/raspberrypi/linux/issues/7564
+* Move crypto functions to secure RAM
+  All the crypto functions on 2712 now reside in the protected RAM region.
+  There is no change to how they are used with rpi-fw-crypto.
+* Fix TFTP signed booting
+  When TFTP booting with signed boot, resolving the prefix should
+  be done using the existance of boot.img rather than config.txt.
+  See: #857
+* 2712: Add RP1 fw init fatal error handler
+  If the RP1 CHIP_ID is not recogized during the I2C init phase then
+  stop with fatal error code. Previously, the bootloader would
+  continue and fail with an assert intead.
+* Print SFDP EEPROM capacity
+  Print the capacity of the SPI flash chip from the SFDP table when available.
+  The firmware does not rely on any SFDP data, but it can be helpful to see it
+  when attempting to identify the SPI flash chip.
+
+## 2026-08-12: Clear UV / OV PMIC power-on reset event for non-USB power supplies (latest)
+
+* Fix USB-C cable orientation detection
+  Fix a typo which caused the wrong register to be read when reporting
+  the USB-C cable orientation in the bootloader HDMI diagnostics screen.
+  Previously, this would only ever report CC1 instead of CC1 or CC2.
+* Clear UV / OV PMIC power-on reset event for non-USB power supplies
+  If the Pi is powered through the 40-pin header then it's possible for
+  the under-voltage or under-voltage PMIC reset events to be set even
+  if the PMIC didn't actually reset. Mask out these bits in the
+  device-tree node to avoid suprious under-voltage warnings in the
+  desktop.
+* config: Switch more config string lookups to use the more effient macros
+* plat_conf: Cache absent clock and pll overrides
+* arm_loader_dvfs: Only update low voltage state when required
+* power_2712: Cache last turbo state to avoid unneeded I2C accesses
+
+## 2026-08-04: arm_mbox: Avoid slow calls every mbox message (latest)
+
+* arm_mbox: Avoid slow calls every mbox message
+  They are only meant to be called every 100ms (arm_loader_update_throttled_status)
+  or 20ms (power_monitor_execute) but are called once per mbox message.
+* arm_2712: Avoid waiting for an already consumed latch
+  rtos_latch_try() acquires the latch if a message is already waiting
+  (the IRQ handler released it).
+* arm_dt: Store detected but unknown display ID in device tree
+  For DSI displays where the ID provided by the MCU is unknown,
+  store the value read in device tree so that userspace can do
+  something.
+* arm_loader_dvfs: Make enable request on unset clock quieter
+  The current kernel does trigger this path during initialisation.
+  Pull in RP1 firmware at d6df137696bdb672690a9f5117b332d2dc5bae47
+* camera_subsystem: Account for CSS_CMD_DELAY with the read cache
+  Store the elapsed time of the I2C read in the cache so that we correctly
+  account for any CSS_CMD_DELAY commands in the read sequence and ensure
+  they are correcly handled if cached.
+* camera_subsystem: Cache the I2C transactions for efficiency where possible
+  Some sensors share the same I2C address and id register locations, so
+  we might save a few ms by caching i2c transactions in such cases.
+* camera_subsystem: Cull unused cameras from the table
+  These are never used and make the table noisy
+  Pull in RP1 firmware at 1facd6e6fc3a1caaa3e3a225e5b5d9eb63471e16
+* camera: Add autodetect for imx355 and imx662
+
+## 2026-06-29: Fix auto_initramfs take 3 (latest)
+
+* Fix auto_initramfs take 3
+  The previous fix to avoid a double os_prefix in the initramfs path was
+  wrong in three ways:
+  1. It ignored the os_prefix when checking for the existence of the
+  matching initramfs file.
+  2. It didn't use any absolute path in kernel_file= when looking for the
+  initramfs.
+  3. It created a whole new path when one already existed.
+  See: https://forums.raspberrypi.com/viewtopic.php?t=399185
+* Revert "arm_ldconfig: Avoid double os_prefix on initramfs"
+  This reverts commit 3992d6660028925ddde17479ddd949a857ef6cd7.
+  See: https://forums.raspberrypi.com/viewtopic.php?t=399185
+* dtoverlay: Permit writing dtb phandles
+  Overwriting a phandle in a base DTB is usual a bad idea, but there are
+  cases where doing so (or writing one into a target node that doesn't
+  yet have one) can be useful. Rather than trying to do something clever
+  and/or time-consuming, invent a magic property that enables such
+  overwriting on a per-fragment basis.
+
+## 2026-06-17: rpi-fw-crypto fine-grained locking (latest)
+
+* rpi-fw-crypto fine-grained locking
+  Crypto operations can be individually locked per key until after reboot
+  using rpi-fw-crypto set-key-status. Reading, signing, hmac, setting key usage
+  and generating a key can each individually be locked. Setting key usage and
+  generating a key can be locked with lock_device_key_write=1 in config.txt.
+* Use UTC for BUILD_DATE and BUILD_TIME
+  Expand BUILD_TIMESTAMP using (date -u) for the human readable
+  date / timestamp strings.
+  See: https://github.com/raspberrypi/rpi-eeprom/pull/850
+* fix wrap issue with platform_stc64
+  It is unsafe to read lo and hi registers separately
+  around the wrap point (every 71m)
+* gencmd: Disable pmicrd and pmicwr if secure-boot is enabled
+* arm_dt: Avoid incompatible overlay memory leak
+  Overlay loading is now aborted early if the overlay map says that it
+  isn't compatible. Unfortunately that error path leaked the memory used
+  to hold any parameters passed to the overlay. Plug the leak.
+* Stop the heartbeat with the watchdog
+  There is no reason to keep the watchdog heartbeat going when the
+  watchdog is stopped. Ensure the heartbeat is also stopped.
+  See: https://github.com/raspberrypi/firmware/issues/2023
+* arm_dt: Defer overlay_map loading until needed
+  There is no need to load the overlay map if overlays are not being used.
+  Defer the loading of overlay_map until it is actually needed, saving a
+  few tens of milliseconds.
+* arm_dt: Drop an overlay if remapping fails
+  If the process of overlay name remapping explicitly fails by returning
+  NULL, don't proceed to apply the overlay anyway - it has been rejected.
+* Avoid an unnecessary relocation
+  ARM64 kernels include a load address in the header, but others don't.
+  For those cases, treat an explicit kernel_address setting as gospel,
+  potentially avoiding an unnecessary relocation.
+* Set RP1 UART baud to the value configured in eeprom config
+  See: https://github.com/raspberrypi/rpi-eeprom/issues/765
+* arm-loader: Restrict SET_VOLTAGE to core-voltage on Pi4 and newer.
+  With LPDDR4 the SDRAM is initialised by Broadcom's DPFE
+  firmware which does PHY training. Attempting to adjust the SDRAM
+  voltage independently of this will just make the system less stable
+  so switch off this legacy behavior on Pi4 and newer.
+
 ## 2026-05-27: Promote pieeprom-2026-05-26 to the default release (default)
 
 ## 2026-05-26: Make Pi 5 use the correct entropy source for kaslr-seed and rng-seed (latest)
